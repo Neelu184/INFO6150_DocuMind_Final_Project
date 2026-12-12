@@ -1,0 +1,15 @@
+# dependencies
+node_modules/
+# secrets – never commit these
+.env
+.env.*
+!.env.example
+# build output
+client/dist/
+# uploaded files (keep the folder, ignore the content)
+server/uploads/*
+!server/uploads/.gitkeep
+# misc
+.DS_Store
+*.log
+.vscode/
