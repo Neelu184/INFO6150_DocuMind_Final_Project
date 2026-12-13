@@ -2,6 +2,7 @@ const router = require('express').Router();
 const { body } = require('express-validator');
 const rateLimit = require('express-rate-limit');
 const validate = require('../middleware/validate');
+const { requireAuth } = require('../middleware/auth');
 const auth = require('../controllers/auth.controller');
 
 const tooMany = (message) => ({ success: false, message });
@@ -57,5 +58,7 @@ const loginRules = [
 
 router.post('/register', registerLimiter, registerRules, validate, auth.register);
 router.post('/login', loginLimiter, loginRules, validate, auth.login);
+router.get('/me', requireAuth, auth.me);
+router.post('/logout', requireAuth, auth.logout);
 
 module.exports = router;
