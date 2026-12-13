@@ -52,3 +52,21 @@ exports.login = asyncHandler(async (req, res) => {
 
   res.json({ success: true, user });
 });
+
+/** GET /api/auth/me – the signed-in user, used by the client to restore state after a reload. */
+exports.me = asyncHandler(async (req, res) => {
+  // hasPassword tells the Profile page whether to ask for the current password (Google-only accounts have none).
+  const withPassword = await User.findById(req.user._id).select('+password').lean();
+  res.json({ success: true, user: { ...req.user.toJSON(), hasPassword: Boolean(withPassword?.password) } });
+});
+
+/** POST /api/auth/logout – ends the session on the server and clears the cookie. */
+exports.logout = asyncHandler(async (req, res) => {
+  await audit.log(req, 'auth.logout', { targetType: 'User', _id: req.user._id, email: req.user.email });
+  await new Promise((resolve, reject) => req.logout((err) => (err ? reject(err) : resolve())));
+  // Remove the session document from MongoDB, not just the user id inside it.
+  await new Promise((resolve, reject) => req.session.destroy((err) => (err ? reject(err) : resolve())));
+  const { httpOnly, sameSite, secure, path } = req.app.get('sessionCookie');
+  res.clearCookie('documind.sid', { httpOnly, sameSite, secure, path });
+  res.json({ success: true, message: 'Signed out' });
+});
