@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../api';
+import { useToast } from './ToastContext';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -8,6 +9,7 @@ export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const toast = useToast();
 
   // Ask the server who is signed in (restores the user after a page reload).
   const refresh = useCallback(async () => {
@@ -22,6 +24,26 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  // If any API call answers 401 while we think someone is signed in, the session has ended on the
+  // server (expired, signed out elsewhere, or the account was deactivated): sign out here too.
+  // ProtectedRoute then sends the user to /login.
+  const userRef = useRef(user);
+  userRef.current = user;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  useEffect(() => {
+    const id = api.interceptors.response.use(undefined, (error) => {
+      const url = error?.config?.url || '';
+      if (error?.response?.status === 401 && userRef.current && !url.startsWith('/auth/')) {
+        userRef.current = null;
+        setUser(null);
+        toastRef.current?.error('Your session has ended. Please sign in again.');
+      }
+      return Promise.reject(error);
+    });
+    return () => api.interceptors.response.eject(id);
+  }, []);
 
   const login = useCallback(async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
