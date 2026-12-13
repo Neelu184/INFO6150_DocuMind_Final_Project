@@ -4,6 +4,7 @@ const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const audit = require('../services/audit.service');
+const { passport, googleEnabled } = require('../config/passport');
 
 // One message for unknown email, wrong password and Google-only accounts,
 // so the login form cannot be used to find out which emails are registered.
@@ -52,6 +53,43 @@ exports.login = asyncHandler(async (req, res) => {
 
   res.json({ success: true, user });
 });
+
+// ---------------------------------------------------------------- Google OAuth 2.0
+
+const clientUrl = (path) => `${(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '')}${path}`;
+const loginError = (code) => clientUrl(`/login?error=${encodeURIComponent(code)}`);
+
+/** GET /api/auth/google/status – lets the UI decide whether to show the Google button. */
+exports.googleStatus = (_req, res) => res.json({ success: true, enabled: googleEnabled });
+
+/** GET /api/auth/google – sends the browser to Google's consent screen. */
+exports.googleStart = (req, res, next) => {
+  if (!googleEnabled) return res.redirect(loginError('google_disabled'));
+  // select_account lets people pick which Google account to use instead of silently reusing one.
+  return passport.authenticate('google', { scope: ['profile', 'email'], prompt: 'select_account' })(req, res, next);
+};
+
+/** GET /api/auth/google/callback – Google returns here; start a session and go to the app. */
+exports.googleCallback = (req, res, next) => {
+  if (!googleEnabled) return res.redirect(loginError('google_disabled'));
+  return passport.authenticate('google', async (err, user, info) => {
+    try {
+      if (err) throw err;
+      if (!user) {
+        // Cancelled on Google's screen, failed state check, unverified email or deactivated account.
+        const code = info?.code || (req.query.error === 'access_denied' ? 'google_cancelled' : 'google_failed');
+        await audit.log(req, 'auth.login_failed', { targetType: 'User', targetLabel: 'google' }, { code });
+        return res.redirect(loginError(code));
+      }
+      await startSession(req, user);
+      await audit.log(req, 'auth.login_google', { targetType: 'User', _id: user._id, email: user.email });
+      return res.redirect(clientUrl('/dashboard'));
+    } catch (e) {
+      console.error('Google sign-in failed:', e.message);
+      return res.redirect(loginError('google_failed'));
+    }
+  })(req, res, next);
+};
 
 /** GET /api/auth/me – the signed-in user, used by the client to restore state after a reload. */
 exports.me = asyncHandler(async (req, res) => {
