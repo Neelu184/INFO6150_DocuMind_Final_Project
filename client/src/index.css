@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-paper font-sans text-navy antialiased; }
+  h1, h2, h3, h4 { @apply font-display tracking-tight; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand; }
+}
+
+@layer components {
+  .card { @apply rounded-lg border border-line bg-white shadow-card; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
+  .btn-dark { @apply btn bg-navy text-white hover:bg-navy-700; }
+  .btn-ghost { @apply btn border border-line bg-white text-navy hover:bg-paper; }
+  .btn-danger { @apply btn border border-stamp-red/30 bg-white text-stamp-red hover:bg-red-50; }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+  .input { @apply w-full rounded-md border border-line bg-white px-3 py-2 text-sm placeholder:text-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20; }
+  .label { @apply mb-1 block text-sm font-medium; }
+  .field-error { @apply mt-1 text-xs text-stamp-red; }
+  .page-title { @apply text-2xl font-extrabold sm:text-3xl; }
+  /* Highlighter marker used for AI citations */
+  .marker { @apply rounded-sm bg-hi/80 px-1 font-semibold text-navy; }
+  /* Rubber-stamp status badges – the memorable motif of the product */
+  .stamp { @apply inline-block -rotate-2 rounded border-2 px-2 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
