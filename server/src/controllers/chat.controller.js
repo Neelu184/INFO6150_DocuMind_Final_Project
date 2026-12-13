@@ -6,14 +6,20 @@ const ai = require('../services/ai.service');
 const { topChunks } = require('../services/retrieval.service');
 const audit = require('../services/audit.service');
 
+// Same rule as canView in document.controller: managers only see documents that were submitted for review.
+const REVIEW_STATES = ['in_review', 'approved', 'rejected'];
+
 const accessible = (uid) => ({ $or: [{ owner: uid }, { sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }] });
 
 // Documents the question may draw from. documentId set -> single document; otherwise the user's whole workspace.
 async function scopeDocs(req, documentId) {
   if (documentId) {
     const doc = await Document.findOne({ _id: documentId, ...accessible(req.user._id) }).select('+text');
-    // managers/admins may also chat with documents they can review
-    const fallback = doc || (['admin', 'manager'].includes(req.user.role) ? await Document.findById(documentId).select('+text') : null);
+    // admins may chat with any document; managers only with documents under review (never someone else's draft)
+    const fallback = doc
+      || (req.user.role === 'admin' ? await Document.findById(documentId).select('+text')
+        : req.user.role === 'manager' ? await Document.findOne({ _id: documentId, status: { $in: REVIEW_STATES } }).select('+text')
+          : null);
     if (!fallback) throw new AppError('Document not found or not shared with you', 404);
     return [fallback];
   }
