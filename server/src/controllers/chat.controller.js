@@ -1,0 +1,47 @@
+const Document = require('../models/Document');
+const ChatMessage = require('../models/ChatMessage');
+const AppError = require('../utils/AppError');
+const asyncHandler = require('../utils/asyncHandler');
+const ai = require('../services/ai.service');
+const { topChunks } = require('../services/retrieval.service');
+const audit = require('../services/audit.service');
+
+const accessible = (uid) => ({ $or: [{ owner: uid }, { sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }] });
+
+// Documents the question may draw from. documentId set -> single document; otherwise the user's whole workspace.
+async function scopeDocs(req, documentId) {
+  if (documentId) {
+    const doc = await Document.findOne({ _id: documentId, ...accessible(req.user._id) }).select('+text');
+    // managers/admins may also chat with documents they can review
+    const fallback = doc || (['admin', 'manager'].includes(req.user.role) ? await Document.findById(documentId).select('+text') : null);
+    if (!fallback) throw new AppError('Document not found or not shared with you', 404);
+    return [fallback];
+  }
+  return Document.find({ ...accessible(req.user._id), text: { $exists: true, $ne: '' } }).select('+text').sort('-createdAt').limit(40);
+}
+
+// POST /api/chat   { message, documentId? }
+exports.ask = asyncHandler(async (req, res) => {
+  const { message, documentId } = req.body;
+  if (!ai.isConfigured()) throw new AppError('The AI assistant is not configured yet. Add GEMINI_API_KEY to server/.env and restart the server.', 503);
+  const docs = await scopeDocs(req, documentId);
+  const chunks = topChunks(docs, message, documentId ? 8 : 6);
+  const history = (await ChatMessage.find({ user: req.user._id, document: documentId || null }).sort('-createdAt').limit(6)).reverse();
+  let reply;
+  try {
+    reply = await ai.answer(message, chunks, history);
+  } catch (e) {
+    throw e instanceof AppError ? e : new AppError(`AI request failed: ${e.message}`, 502);
+  }
+  const sources = [...new Map(chunks.map((c) => [String(c.documentId), { documentId: c.documentId, title: c.title, snippet: c.text.slice(0, 220) }])).values()];
+  await ChatMessage.create({ user: req.user._id, document: documentId || null, role: 'user', content: message });
+  const saved = await ChatMessage.create({ user: req.user._id, document: documentId || null, role: 'assistant', content: reply, sources });
+  await audit.log(req, 'chat.ask', { targetType: 'Chat', targetLabel: message.slice(0, 80) });
+  res.json({ success: true, message: saved });
+});
+
+// GET /api/chat/history?documentId=
+exports.history = asyncHandler(async (req, res) => {
+  const messages = await ChatMessage.find({ user: req.user._id, document: req.query.documentId || null }).sort('createdAt').limit(100);
+  res.json({ success: true, messages, aiConfigured: ai.isConfigured() });
+});
