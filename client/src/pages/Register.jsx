@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Check, Loader2 } from 'lucide-react';
 import AuthShell from '../components/AuthShell';
+import GoogleButton from '../components/GoogleButton';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errMsg, fieldErrors } from '../api';
@@ -89,6 +90,7 @@ export default function Register() {
   return (
     <AuthShell title="Create your account" subtitle="New accounts start as employees. An administrator can change your role."
       footer={<>Already have an account? <Link to="/login" className="font-semibold text-brand hover:underline">Sign in</Link></>}>
+      <GoogleButton label="Sign up with Google" />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {formError && <div role="alert" className="rounded-md border border-stamp-red/30 bg-red-50 px-3 py-2 text-sm text-stamp-red">{formError}</div>}
         <Field id="name" label="Full name" autoComplete="name" value={form.name} onChange={set('name')} error={errors.name} />

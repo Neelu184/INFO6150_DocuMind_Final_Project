@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import AuthShell from '../components/AuthShell';
+import GoogleButton, { GOOGLE_ERRORS } from '../components/GoogleButton';
 import { useAuth } from '../context/AuthContext';
 import { errMsg, fieldErrors } from '../api';
 
@@ -21,7 +22,9 @@ export default function Login() {
   const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
-  const [formError, setFormError] = useState('');
+  const [params] = useSearchParams();
+  // A failed Google sign-in comes back as /login?error=<code>.
+  const [formError, setFormError] = useState(() => GOOGLE_ERRORS[params.get('error')] || '');
   const [busy, setBusy] = useState(false);
 
   // Where to go after sign-in: the page that sent us here, or the dashboard.
@@ -52,9 +55,9 @@ export default function Login() {
 
   return (
     <AuthShell title="Sign in" subtitle="Welcome back to DocuMind." footer={<>New here? <Link to="/register" className="font-semibold text-brand hover:underline">Create an account</Link></>}>
+      {formError && <div role="alert" className="mb-4 rounded-md border border-stamp-red/30 bg-red-50 px-3 py-2 text-sm text-stamp-red">{formError}</div>}
+      <GoogleButton />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
-        {formError && <div role="alert" className="rounded-md border border-stamp-red/30 bg-red-50 px-3 py-2 text-sm text-stamp-red">{formError}</div>}
-
         <div>
           <label htmlFor="email" className="label">Email</label>
           <input id="email" type="email" autoComplete="email" className="input" value={form.email} onChange={set('email')}
