@@ -39,6 +39,9 @@ const loginRules = [
 
 router.post('/register', registerLimiter, registerRules, validate, auth.register);
 router.post('/login', loginLimiter, loginRules, validate, auth.login);
+router.get('/google/status', auth.googleStatus);
+router.get('/google', auth.googleStart);
+router.get('/google/callback', auth.googleCallback);
 router.get('/me', requireAuth, auth.me);
 router.post('/logout', requireAuth, auth.logout);
 
