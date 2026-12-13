@@ -44,7 +44,7 @@ const paths = {
   '/auth/register': { post: op('Auth', 'Create an account', 'Public sign-up. Always creates an **employee** (any `role` sent is ignored); password is hashed with bcrypt and a session cookie is issued. Rate limited: 10 sign-ups per IP per hour.', { secured: false, status: 201, errors: [400, 409, 429], body: obj({ name: str(), email: str({ format: 'email' }), password: str({ minLength: 8, description: 'Min 8 chars, at least one letter and one number' }) }, ['name', 'email', 'password']), ok: userOut }) },
   '/auth/login': { post: op('Auth', 'Sign in with email and password', 'Creates a server-side session (cookie `documind.sid`). Rate limited: 5 failed attempts per IP in 15 minutes. A wrong email and a wrong password give the same 401 message; 403 means the account is deactivated.', { secured: false, errors: [400, 401, 403, 429], body: obj({ email: str({ format: 'email' }), password: str() }, ['email', 'password']), ok: userOut }) },
   '/auth/logout': { post: op('Auth', 'Sign out', 'Destroys the session and clears the cookie.', { errors: [401] }) },
-  '/auth/me': { get: op('Auth', 'Current user', 'Returns the signed-in user (including whether a password is set).', { errors: [401], ok: userOut }) },
+  '/auth/me': { get: op('Auth', 'Current user', 'Returns the signed-in user. `hasPassword` is false for Google-only accounts (the Profile page then offers "Set a password").', { errors: [401], ok: obj({ success: { type: 'boolean' }, user: { allOf: [ref('User'), obj({ hasPassword: { type: 'boolean' } })] } }) }) },
   '/auth/google/status': { get: op('Auth', 'Is Google sign-in configured?', 'Used by the UI to show/hide the Google button.', { secured: false, errors: [], ok: obj({ success: { type: 'boolean' }, enabled: { type: 'boolean' } }) }) },
   '/auth/google': { get: { tags: ['Auth'], summary: 'Start Google OAuth 2.0 sign-in', description: 'Redirects the browser to Google\'s consent screen. Open this URL in a browser tab (not via Swagger "Try it out").', responses: { 302: { description: 'Redirect to Google' } } } },
   '/auth/google/callback': { get: { tags: ['Auth'], summary: 'Google OAuth 2.0 callback', description: 'Google redirects here after consent. Creates/links the user, starts a session and redirects to the app dashboard.', responses: { 302: { description: 'Redirect to the client app' } } } },
@@ -58,8 +58,8 @@ const paths = {
   },
   '/users/{id}': {
     get: op('Users', 'Get a user', 'User details plus their document count.', { roles: 'admin', params: [idParam('id', 'User id')], ok: obj({ success: { type: 'boolean' }, user: ref('User'), documentCount: { type: 'integer' } }) }),
-    put: op('Users', 'Update a user', 'Change name, role, active flag, department or reset the password. The last active admin cannot be demoted or deactivated.', { roles: 'admin', params: [idParam('id', 'User id')], body: obj({ name: str(), role: str({ enum: ['admin', 'manager', 'employee'] }), isActive: { type: 'boolean' }, department: str(), password: str() }), ok: userOut }),
-    delete: op('Users', 'Delete a user', 'Deletes the user and cascades to their documents, files and chats.', { roles: 'admin', params: [idParam('id', 'User id')] }),
+    put: op('Users', 'Update a user', 'Change name, role, active flag, department or reset the password. Send only the fields to change; an empty `department` clears it. Role changes apply on the user\'s next request. Resetting the password or deactivating signs the user out everywhere. Returns 409 if this would leave no active admin, and 400 if you try to deactivate yourself.', { roles: 'admin', params: [idParam('id', 'User id')], body: obj({ name: str(), role: str({ enum: ['admin', 'manager', 'employee'] }), isActive: { type: 'boolean' }, department: str(), password: str() }), ok: userOut }),
+    delete: op('Users', 'Delete a user', 'Deletes the user and cascades to their documents, stored files, their chats and chats about their documents; removes them from other documents\' share lists and ends their sessions. Cannot delete yourself (400) or the last active admin (409).', { roles: 'admin', params: [idParam('id', 'User id')] }),
   },
 
   '/documents': {
@@ -100,7 +100,7 @@ module.exports = {
     schemas: {
       Success: obj({ success: { type: 'boolean' }, message: str() }),
       Error: obj({ success: { type: 'boolean', example: false }, message: str(), errors: { type: 'array', items: obj({ field: str(), message: str() }) } }),
-      User: obj({ _id: str(), name: str(), email: str(), role: str({ enum: ['admin', 'manager', 'employee'] }), department: str(), isActive: { type: 'boolean' }, avatar: str(), createdAt: str() }),
+      User: obj({ _id: str(), name: str(), email: str(), role: str({ enum: ['admin', 'manager', 'employee'] }), department: str(), isActive: { type: 'boolean' }, avatar: str(), lastLoginAt: str({ format: 'date-time' }), createdAt: str({ format: 'date-time' }) }),
       Field: obj({ key: str(), value: str() }),
       Document: obj({
         _id: str(), title: str(), originalName: str(), mimeType: str(), size: { type: 'integer' },
