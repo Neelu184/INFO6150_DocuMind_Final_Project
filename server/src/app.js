@@ -23,14 +23,26 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 if (!isProd) app.use(morgan('dev'));
 
+// A guessable secret would let anyone forge session cookies, so production refuses to start without one.
+if (isProd && !process.env.SESSION_SECRET) throw new Error('SESSION_SECRET must be set in production');
+
 // Sessions are stored in MongoDB so they survive restarts.
+// A session ends after 7 days without activity; every request pushes the expiry forward (rolling).
+const SESSION_DAYS = 7;
+const sessionCookie = { httpOnly: true, sameSite: 'lax', secure: isProd, path: '/', maxAge: SESSION_DAYS * 24 * 3600 * 1000 };
+app.set('sessionCookie', sessionCookie); // reused by logout to clear the same cookie
 app.use(session({
   name: 'documind.sid',
   secret: process.env.SESSION_SECRET || 'dev-only-secret-change-me',
   resave: false,
-  saveUninitialized: false,
-  store: MongoStore.create({ mongoUrl: process.env.MONGODB_URI, ttl: 7 * 24 * 3600 }),
-  cookie: { httpOnly: true, sameSite: 'lax', secure: isProd, maxAge: 7 * 24 * 3600 * 1000 },
+  saveUninitialized: false, // no cookie until someone signs in
+  rolling: true,
+  store: MongoStore.create({
+    mongoUrl: process.env.MONGODB_URI,
+    ttl: SESSION_DAYS * 24 * 3600, // MongoDB deletes expired sessions automatically
+    touchAfter: 3600, // refresh the stored expiry at most once an hour, not on every request
+  }),
+  cookie: sessionCookie,
 }));
 app.use(passport.initialize());
 app.use(passport.session());
