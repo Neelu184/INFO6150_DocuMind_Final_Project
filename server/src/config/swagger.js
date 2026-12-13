@@ -14,6 +14,7 @@ const ERR = {
   409: { description: 'Conflict (duplicate, stale edit or invalid state transition)', content: json(ref('Error')) },
   413: { description: 'File too large', content: json(ref('Error')) },
   415: { description: 'Unsupported or mismatched file type', content: json(ref('Error')) },
+  429: { description: 'Too many requests – rate limit reached', content: json(ref('Error')) },
   503: { description: 'AI is not configured', content: json(ref('Error')) },
 };
 
@@ -40,8 +41,8 @@ const docId = idParam('id', 'Document id');
 const paths = {
   '/health': { get: op('System', 'Health check', 'Returns ok when the API is running.', { secured: false, errors: [], ok: obj({ success: { type: 'boolean' }, status: str(), time: str() }) }) },
 
-  '/auth/register': { post: op('Auth', 'Create an account', 'Public sign-up. Always creates an **employee**; password is hashed with bcrypt and a session cookie is issued.', { secured: false, status: 201, errors: [400, 409], body: obj({ name: str(), email: str({ format: 'email' }), password: str({ minLength: 8, description: 'Min 8 chars, at least one letter and one number' }) }, ['name', 'email', 'password']), ok: userOut }) },
-  '/auth/login': { post: op('Auth', 'Sign in with email and password', 'Creates a server-side session (cookie `documind.sid`). Rate limited.', { secured: false, errors: [400, 401, 403], body: obj({ email: str({ format: 'email' }), password: str() }, ['email', 'password']), ok: userOut }) },
+  '/auth/register': { post: op('Auth', 'Create an account', 'Public sign-up. Always creates an **employee** (any `role` sent is ignored); password is hashed with bcrypt and a session cookie is issued. Rate limited: 10 sign-ups per IP per hour.', { secured: false, status: 201, errors: [400, 409, 429], body: obj({ name: str(), email: str({ format: 'email' }), password: str({ minLength: 8, description: 'Min 8 chars, at least one letter and one number' }) }, ['name', 'email', 'password']), ok: userOut }) },
+  '/auth/login': { post: op('Auth', 'Sign in with email and password', 'Creates a server-side session (cookie `documind.sid`). Rate limited: 5 failed attempts per IP in 15 minutes. A wrong email and a wrong password give the same 401 message; 403 means the account is deactivated.', { secured: false, errors: [400, 401, 403, 429], body: obj({ email: str({ format: 'email' }), password: str() }, ['email', 'password']), ok: userOut }) },
   '/auth/logout': { post: op('Auth', 'Sign out', 'Destroys the session and clears the cookie.', { errors: [401] }) },
   '/auth/me': { get: op('Auth', 'Current user', 'Returns the signed-in user (including whether a password is set).', { errors: [401], ok: userOut }) },
   '/auth/google/status': { get: op('Auth', 'Is Google sign-in configured?', 'Used by the UI to show/hide the Google button.', { secured: false, errors: [], ok: obj({ success: { type: 'boolean' }, enabled: { type: 'boolean' } }) }) },
