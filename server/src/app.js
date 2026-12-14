@@ -50,8 +50,8 @@ app.use(passport.session());
 app.get('/api/health', (_req, res) => res.json({ success: true, status: 'ok', time: new Date().toISOString() }));
 app.use('/api/auth', require('./routes/auth.routes'));
 app.use('/api/users', require('./routes/user.routes'));
-app.use('/api/documents', require('./routes/document.routes'));
-app.use('/api/chat', require('./routes/chat.routes'));
+// app.use('/api/documents', require('./routes/document.routes'));
+// app.use('/api/chat', require('./routes/chat.routes'));
 app.use('/api/admin', require('./routes/admin.routes'));
 
 // Swagger UI – documentation for every REST endpoint
