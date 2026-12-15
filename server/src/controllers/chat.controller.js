@@ -51,3 +51,9 @@ exports.history = asyncHandler(async (req, res) => {
   const messages = await ChatMessage.find({ user: req.user._id, document: req.query.documentId || null }).sort('createdAt').limit(100);
   res.json({ success: true, messages, aiConfigured: ai.isConfigured() });
 });
+
+// DELETE /api/chat/history?documentId=
+exports.clear = asyncHandler(async (req, res) => {
+  await ChatMessage.deleteMany({ user: req.user._id, document: req.query.documentId || null });
+  res.json({ success: true, message: 'Conversation cleared' });
+});

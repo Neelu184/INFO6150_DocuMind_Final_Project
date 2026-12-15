@@ -10,5 +10,6 @@ const limiter = rateLimit({ windowMs: 60 * 1000, limit: 15, standardHeaders: tru
 router.use(requireAuth);
 router.post('/', limiter, body('message').trim().isLength({ min: 2, max: 1500 }).withMessage('Question must be 2-1500 characters'), body('documentId').optional({ values: 'falsy' }).isMongoId(), validate, ctrl.ask);
 router.get('/history', query('documentId').optional({ values: 'falsy' }).isMongoId(), validate, ctrl.history);
+router.delete('/history', query('documentId').optional({ values: 'falsy' }).isMongoId(), validate, ctrl.clear);
 
 module.exports = router;
