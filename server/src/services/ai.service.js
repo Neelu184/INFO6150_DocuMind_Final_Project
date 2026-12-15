@@ -5,8 +5,8 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const CATEGORIES = ['invoice', 'contract', 'policy', 'form', 'report', 'other'];
 
 const isConfigured = () => Boolean(process.env.GEMINI_API_KEY);
-// Try the configured model first, then safe fallbacks if Google retires / renames a model.
-const models = () => [...new Set([process.env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-2.5-flash'])];
+// Try the configured model first, then the -latest aliases (fixed versions like gemini-2.5-flash get retired for new keys).
+const models = () => [...new Set([process.env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-lite-latest'])];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function generate({ system, contents, json = false, temperature = 0.2 }) {
@@ -37,8 +37,10 @@ async function generate({ system, contents, json = false, temperature = 0.2 }) {
         return text;
       }
       const body = await res.text();
-      lastErr = new AppError(`Gemini API error ${res.status}: ${body.slice(0, 200)}`, res.status === 429 ? 429 : 502);
-      if (res.status === 404) break; // model not found -> try next model
+      const err = new AppError(`Gemini API error ${res.status}: ${body.slice(0, 200)}`, res.status === 429 ? 429 : 502);
+      // model not found -> try next model, but keep an earlier "busy" error so the user sees the real cause
+      if (res.status === 404) { lastErr = lastErr || err; break; }
+      lastErr = err;
       if (res.status === 429 || res.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }
       throw lastErr; // 400/401/403 – retrying will not help
     }
