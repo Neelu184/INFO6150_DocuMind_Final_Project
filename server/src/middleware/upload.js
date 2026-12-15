@@ -56,6 +56,8 @@ const single = (req, res, next) =>
     if (err) return next(err);
     if (!req.file) return next(new AppError('No file uploaded. Attach a file in the "file" field.', 400));
     try {
+      // An empty file has nothing to read or extract, so reject it before it is stored.
+      if (req.file.size === 0) throw new AppError('The file is empty', 400);
       await verifySignature(req.file);
       next();
     } catch (e) {
