@@ -10,6 +10,9 @@ const id = param('id').isMongoId().withMessage('Invalid document id');
 
 router.use(requireAuth);
 
+// Dashboard numbers and due-date alerts (must come before '/:id')
+router.get('/stats', ctrl.stats);
+
 router.post('/', upload.single, ctrl.upload);
 router.get('/', ctrl.list);
 router.get('/:id', id, validate, ctrl.get);

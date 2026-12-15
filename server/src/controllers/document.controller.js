@@ -186,3 +186,39 @@ exports.review = asyncHandler(async (req, res) => {
   await audit.log(req, `document.${decision}`, { ...updated.toObject(), targetType: 'Document' }, { note });
   res.json({ success: true, document: updated });
 });
+
+// Date fields such as "Due date" or "Expiry" that are overdue or fall within the next 30 days.
+const DATE_KEY = /due|expir|renew|deadline|end date|valid (until|through|to)/i;
+async function dueAlerts(uid) {
+  const docs = await Document.find({ owner: uid, 'extractedFields.key': DATE_KEY }).select('title extractedFields');
+  const today = new Date().setUTCHours(0, 0, 0, 0);
+  return docs.flatMap((d) => d.extractedFields.filter((f) => DATE_KEY.test(f.key)).map((f) => {
+    const text = String(f.value || '').trim();
+    const iso = text.match(/\d{4}-\d{2}-\d{2}/);
+    // Only full dates with a four-digit year; values such as "Net 30" are skipped.
+    const time = iso ? Date.parse(iso[0]) : /\b20\d{2}\b/.test(text) ? Date.parse(`${text} UTC`) : NaN;
+    const days = Math.round((time - today) / 86400000);
+    return { documentId: d._id, title: d.title, label: f.key, date: new Date(time || 0), days };
+  })).filter((a) => a.days <= 30).sort((a, b) => a.days - b.days).slice(0, 8);
+}
+
+// GET /api/documents/stats – personal dashboard numbers
+exports.stats = asyncHandler(async (req, res) => {
+  const uid = req.user._id;
+  const [agg] = await Document.aggregate([
+    { $match: { owner: uid } },
+    { $facet: {
+      byStatus: [{ $group: { _id: '$status', n: { $sum: 1 } } }],
+      byCategory: [{ $group: { _id: '$category', n: { $sum: 1 } } }],
+      storage: [{ $group: { _id: null, bytes: { $sum: '$size' } } }],
+    } },
+  ]);
+  const alerts = await dueAlerts(uid);
+  const [shared, pendingReview, recent] = await Promise.all([
+    Document.countDocuments({ sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }),
+    ['admin', 'manager'].includes(req.user.role) ? Document.countDocuments({ status: 'in_review', owner: { $ne: uid } }) : 0,
+    Document.find({ owner: uid }).sort('-createdAt').limit(5),
+  ]);
+  const toMap = (arr) => Object.fromEntries(arr.map((x) => [x._id, x.n]));
+  res.json({ success: true, byStatus: toMap(agg.byStatus), byCategory: toMap(agg.byCategory), storageBytes: agg.storage[0]?.bytes || 0, shared, pendingReview, recent, alerts });
+});
