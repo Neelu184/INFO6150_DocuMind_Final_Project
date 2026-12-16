@@ -237,7 +237,7 @@ function Sharing({ doc, canManage, onChange, run }) {
   }, [q, canManage]);
 
   const share = async () => {
-    const r = await run(() => api.post(`/documents/${doc._id}/share`, { userId: pick, permission, expiresAt: expires ? new Date(expires).toISOString() : undefined }), 'Shared');
+    const r = await run(() => api.post(`/documents/${doc._id}/share`, { userId: pick, permission, expiresAt: expires ? new Date(`${expires}T23:59:59.999`).toISOString() : undefined }), 'Shared');
     if (r) { onChange(r.data.document); setPick(''); setExpires(''); }
   };
   const unshare = async (uid) => { const r = await run(() => api.delete(`/documents/${doc._id}/share/${uid}`), 'Access removed'); if (r) onChange(r.data.document); };
