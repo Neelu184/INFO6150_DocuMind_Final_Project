@@ -119,6 +119,19 @@ Interactive docs for **every** endpoint (descriptions, parameters, request bodie
 | Assistant | `POST /chat` · `GET/DELETE /chat/history` |
 | Admin | `GET /admin/stats` · `GET /admin/activity` |
 
+### Using the AI endpoints
+
+All routes need a signed-in session (`POST /api/auth/login` first). Set `GEMINI_API_KEY` in `server/.env`; without it, uploads still work with basic extraction and the chatbot replies that AI is not configured.
+
+- **Automatic extraction:** `POST /api/documents` (multipart field `file`) returns the document with `aiStatus: "pending"`. Gemini then fills `summary`, `category`, `tags` and `extractedFields` in the background, and `aiStatus` becomes `done`. `POST /api/documents/{id}/analyze` re-runs it.
+- **Ask one document:** `POST /api/chat` with `{ "message": "What is the monthly rent?", "documentId": "<id>" }`.
+- **Ask the whole workspace:** the same call without `documentId`. It searches every document you can see.
+- The reply has `content` (an answer with `[1]`-style citations) and `sources` (`documentId`, `title`, `snippet`).
+- **History:** `GET /api/chat/history?documentId=<id>` loads the conversation, and `DELETE` with the same query clears it.
+- Limits: 15 questions per minute per user, and 1,500 characters per question.
+
+Accuracy results (10 test questions, 4 file formats) are in [`docs/AI_TEST_REPORT.md`](docs/AI_TEST_REPORT.md).
+
 ## External APIs used
 
 - **Google Gemini API** (`generativelanguage.googleapis.com`) – document analysis, OCR-style transcription, chat. Errors are handled with retries/back-off for 429/5xx, model fallback, and a graceful degraded mode (basic extraction) when the key is missing or the call fails.
