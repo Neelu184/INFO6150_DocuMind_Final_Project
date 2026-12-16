@@ -25,6 +25,12 @@ function canView(doc, user) {
   return doc.sharedWith.some((s) => idOf(s.user) === idOf(user._id) && (!s.expiresAt || s.expiresAt > new Date()));
 }
 
+function canAskAI(doc, user) {
+  if (user.role === 'admin' || isOwner(doc, user._id)) return true;
+  if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true;
+  return doc.sharedWith.some((s) => idOf(s.user) === idOf(user._id) && s.permission === 'view' && (!s.expiresAt || s.expiresAt > new Date()));
+}
+
 async function loadDoc(req, { edit = false, withText = false } = {}) {
   let q = Document.findById(req.params.id).populate(POPULATE);
   if (withText) q = q.select('+text');
@@ -75,7 +81,7 @@ exports.list = asyncHandler(async (req, res) => {
 
 exports.get = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req);
-  res.json({ success: true, document: doc, permissions: { canEdit: isOwner(doc, req.user._id) || req.user.role === 'admin', canReview: ['admin', 'manager'].includes(req.user.role) && !isOwner(doc, req.user._id) } });
+  res.json({ success: true, document: doc, permissions: { canEdit: isOwner(doc, req.user._id) || req.user.role === 'admin', canReview: ['admin', 'manager'].includes(req.user.role) && !isOwner(doc, req.user._id), canAskAI: canAskAI(doc, req.user) } });
 });
 
 exports.update = asyncHandler(async (req, res) => {
@@ -163,6 +169,7 @@ exports.unshare = asyncHandler(async (req, res) => {
 exports.submit = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req, { edit: true });
   if (doc.aiStatus === 'pending') throw new AppError('Wait for the AI analysis to finish before submitting', 409);
+  if (!doc.fieldsVerified) throw new AppError('Confirm the extracted fields before submitting this document for review', 409);
   const updated = await Document.findOneAndUpdate(
     { _id: doc._id, status: { $in: ['draft', 'rejected'] } }, // atomic guard against double-submit
     { status: 'in_review', submittedAt: new Date(), reviewer: null, reviewNote: null, reviewedAt: null },
