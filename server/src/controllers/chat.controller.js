@@ -9,7 +9,7 @@ const audit = require('../services/audit.service');
 // Same rule as canView in document.controller: managers only see documents that were submitted for review.
 const REVIEW_STATES = ['in_review', 'approved', 'rejected'];
 
-const accessible = (uid) => ({ $or: [{ owner: uid }, { sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }] });
+const accessible = (uid) => ({ $or: [{ owner: uid }, { sharedWith: { $elemMatch: { user: uid, permission: 'view', $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }] });
 
 const canAskAI = (doc, user) => {
   if (user.role === 'admin' || String(doc.owner) === String(user._id)) return true;
