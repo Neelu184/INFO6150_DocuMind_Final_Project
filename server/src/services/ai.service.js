@@ -5,8 +5,8 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const CATEGORIES = ['invoice', 'contract', 'policy', 'form', 'report', 'other'];
 
 const isConfigured = () => Boolean(process.env.GEMINI_API_KEY);
-// Try the configured model first, then the -latest aliases (fixed versions like gemini-2.5-flash get retired for new keys).
-const models = () => [...new Set([process.env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-lite-latest'])];
+// Try the configured model first, then known fallbacks if the API no longer recognizes it.
+const models = () => [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'])];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function generate({ system, contents, json = false, temperature = 0.2 }) {

@@ -88,7 +88,7 @@ Open **http://localhost:5173**. Swagger docs: **http://localhost:5000/docs**.
 | `SESSION_SECRET` | Long random string used to sign session cookies |
 | `CLIENT_URL` | Where the React app runs (`http://localhost:5173` in dev; your live URL in production) |
 | `GEMINI_API_KEY` | Free key from <https://aistudio.google.com/apikey>. Without it the app still works (basic extraction) but the chatbot is disabled |
-| `GEMINI_MODEL` | Defaults to `gemini-flash-latest`; the server automatically falls back to `gemini-2.5-flash` if a model is retired |
+| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`; the server automatically tries `gemini-flash-latest` and `gemini-flash-lite-latest` if a model is retired |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_CALLBACK_URL` | Google OAuth (below). Without them the Google button is hidden |
 | `MAX_FILE_MB` | Upload size limit (default 10) |
 
