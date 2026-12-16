@@ -11,6 +11,12 @@ const REVIEW_STATES = ['in_review', 'approved', 'rejected'];
 
 const accessible = (uid) => ({ $or: [{ owner: uid }, { sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }] });
 
+const canAskAI = (doc, user) => {
+  if (user.role === 'admin' || String(doc.owner) === String(user._id)) return true;
+  if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true;
+  return doc.sharedWith.some((s) => String(s.user) === String(user._id) && s.permission === 'view' && (!s.expiresAt || s.expiresAt > new Date()));
+};
+
 // Documents the question may draw from. documentId set -> single document; otherwise the user's whole workspace.
 async function scopeDocs(req, documentId) {
   if (documentId) {
@@ -21,6 +27,7 @@ async function scopeDocs(req, documentId) {
         : req.user.role === 'manager' ? await Document.findOne({ _id: documentId, status: { $in: REVIEW_STATES } }).select('+text')
           : null);
     if (!fallback) throw new AppError('Document not found or not shared with you', 404);
+    if (!canAskAI(fallback, req.user)) throw new AppError('You have view-only access to this document. Ask AI is not included in your permission.', 403);
     return [fallback];
   }
   return Document.find({ ...accessible(req.user._id), text: { $exists: true, $ne: '' } }).select('+text').sort('-createdAt').limit(40);
