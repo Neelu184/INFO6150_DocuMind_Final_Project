@@ -55,12 +55,17 @@ exports.ask = asyncHandler(async (req, res) => {
 
 // GET /api/chat/history?documentId=
 exports.history = asyncHandler(async (req, res) => {
+  // A saved conversation can contain document content, so re-check current AI access
+  // before returning it (sharing may have been removed or expired since the chat).
+  if (req.query.documentId) await scopeDocs(req, req.query.documentId);
   const messages = await ChatMessage.find({ user: req.user._id, document: req.query.documentId || null }).sort('createdAt').limit(100);
   res.json({ success: true, messages, aiConfigured: ai.isConfigured() });
 });
 
 // DELETE /api/chat/history?documentId=
 exports.clear = asyncHandler(async (req, res) => {
+  // Apply the same access check before allowing document-specific history actions.
+  if (req.query.documentId) await scopeDocs(req, req.query.documentId);
   await ChatMessage.deleteMany({ user: req.user._id, document: req.query.documentId || null });
   res.json({ success: true, message: 'Conversation cleared' });
 });
