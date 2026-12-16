@@ -56,7 +56,7 @@ export default function DocumentDetail() {
   const reanalyze = async () => { const r = await run(() => api.post(`/documents/${id}/analyze`)); if (r) { setDirty(false); setDoc(r.data.document); } };
   const remove = async () => { const r = await run(() => api.delete(`/documents/${id}`), 'Document deleted'); if (r) navigate('/documents'); };
 
-  const tabs = [['overview', 'Overview'], ['ask', 'Ask AI'], ['sharing', 'Sharing'], ['review', 'Review']];
+  const tabs = [['overview', 'Overview'], ...(perm.canAskAI ? [['ask', 'Ask AI']] : []), ['sharing', 'Sharing'], ['review', 'Review']];
 
   return (
     <div className="space-y-6">
@@ -81,8 +81,8 @@ export default function DocumentDetail() {
 
       {isOwnerOrAdmin && ['draft', 'rejected'].includes(doc.status) && (
         <div className="card flex flex-wrap items-center justify-between gap-3 border-l-4 border-l-brand p-4">
-          <div><p className="font-semibold">{doc.status === 'rejected' ? 'Rejected – fix the issues and resubmit' : 'Ready to send for approval?'}</p><p className="text-sm text-muted">{doc.status === 'rejected' && doc.reviewNote ? `Reviewer note: ${doc.reviewNote}` : 'Confirm the extracted fields first, then submit to a manager.'}</p></div>
-          <button className="btn-primary" onClick={submitForReview} disabled={pending}><Send className="h-4 w-4" />Submit for review</button>
+          <div><p className="font-semibold">{doc.status === 'rejected' ? 'Rejected – fix the issues and resubmit' : 'Ready to send for approval?'}</p><p className="text-sm text-muted">{doc.status === 'rejected' && doc.reviewNote ? `Reviewer note: ${doc.reviewNote}` : doc.fieldsVerified ? 'Your fields are confirmed. Submit this document to a manager for approval.' : 'Review the AI-extracted fields and confirm them before submitting.'}</p></div>
+          <button className="btn-primary" onClick={submitForReview} disabled={pending || !doc.fieldsVerified}><Send className="h-4 w-4" />Submit for review</button>
         </div>
       )}
       {perm.canReview && doc.status === 'in_review' && (
@@ -135,7 +135,7 @@ export default function DocumentDetail() {
         </div>
       )}
 
-      {tab === 'ask' && <ChatPanel documentId={id} suggestions={['Summarise the key points', 'What are the important dates?', 'What amounts or fees are mentioned?', 'Are there any obligations or risks?']} />}
+      {tab === 'ask' && perm.canAskAI && <ChatPanel documentId={id} suggestions={['Summarise the key points', 'What are the important dates?', 'What amounts or fees are mentioned?', 'Are there any obligations or risks?']} />}
       {tab === 'sharing' && <Sharing doc={doc} canManage={isOwnerOrAdmin} onChange={setDoc} run={run} />}
       {tab === 'review' && <ReviewHistory doc={doc} />}
 
@@ -252,9 +252,10 @@ function Sharing({ doc, canManage, onChange, run }) {
             {results.map((u) => <option key={u._id} value={u._id}>{u.name} — {u.email} ({u.role})</option>)}
           </select>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="label" htmlFor="perm">Access</label><select id="perm" className="input" value={permission} onChange={(e) => setPermission(e.target.value)}><option value="view">Can view and ask AI</option><option value="comment">Can comment</option></select></div>
-            <div><label className="label" htmlFor="exp">Expires (optional)</label><input id="exp" type="date" className="input" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
+            <div><label className="label" htmlFor="perm">Access</label><select id="perm" className="input" value={permission} onChange={(e) => setPermission(e.target.value)}><option value="view">Can view and ask AI</option><option value="comment">Can view only</option></select></div>
+            <div><label className="label" htmlFor="exp">Access expires on (optional)</label><input id="exp" type="date" className="input" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
           </div>
+          <p className="text-xs text-muted">View-only access does not include Ask AI. The expiry date removes access; it is not the document’s due date.</p>
           <button className="btn-primary" disabled={!pick} onClick={share}>Share</button>
         </section>
       )}
