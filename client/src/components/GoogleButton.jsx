@@ -30,7 +30,7 @@ export default function GoogleButton({ label = 'Continue with Google' }) {
 
   return (
     <>
-      <a href="/api/auth/google" className="btn-ghost w-full"><GoogleLogo />{label}</a>
+      <a href="https://documind-api-zwzn.onrender.com/api/auth/google" className="btn-ghost w-full"><GoogleLogo />{label}</a>
       <div className="my-5 flex items-center gap-3 text-xs text-muted" aria-hidden="true">
         <span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" />
       </div>
