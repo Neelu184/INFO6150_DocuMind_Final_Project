@@ -4,7 +4,7 @@
 
 DocuMind lets a team **upload documents (invoices, contracts, policies…), have an LLM summarise them and extract the key fields, confirm those fields, ask questions with cited answers, share documents, and send them through a manager approval workflow** – with an admin console and audit trail.
 
-**Live URL:** _add after deployment_ · **API docs (Swagger):** `/docs`
+**Live URL:** https://documindpro.netlify.app · **API docs (Swagger):** `https://documind-api-zwzn.onrender.com/docs`
 
 ## Features
 
