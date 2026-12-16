@@ -21,8 +21,14 @@ const isOwner = (doc, u) => idOf(doc.owner) === idOf(u);
 
 function canView(doc, user) {
   if (user.role === 'admin' || isOwner(doc, user._id)) return true;
-  if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true; 
+  if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true; // reviewers see submitted docs
   return doc.sharedWith.some((s) => idOf(s.user) === idOf(user._id) && (!s.expiresAt || s.expiresAt > new Date()));
+}
+
+function canAskAI(doc, user) {
+  if (user.role === 'admin' || isOwner(doc, user._id)) return true;
+  if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true;
+  return doc.sharedWith.some((s) => idOf(s.user) === idOf(user._id) && s.permission === 'view' && (!s.expiresAt || s.expiresAt > new Date()));
 }
 
 async function loadDoc(req, { edit = false, withText = false } = {}) {
@@ -43,7 +49,7 @@ exports.upload = asyncHandler(async (req, res) => {
   const title = (req.body.title || path.parse(f.originalname).name).trim().slice(0, 150);
   const doc = await Document.create({ title, originalName: f.originalname, storedName: f.filename, mimeType: f.mimetype, size: f.size, owner: req.user._id, category });
   await audit.log(req, 'document.upload', { ...doc.toObject(), targetType: 'Document' }, { size: f.size });
-  processDocument(doc._id).catch((e) => console.error('processing failed', e)); 
+  processDocument(doc._id).catch((e) => console.error('processing failed', e)); // async – client polls aiStatus
   res.status(201).json({ success: true, document: doc });
 });
 
@@ -75,7 +81,7 @@ exports.list = asyncHandler(async (req, res) => {
 
 exports.get = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req);
-  res.json({ success: true, document: doc, permissions: { canEdit: isOwner(doc, req.user._id) || req.user.role === 'admin', canReview: ['admin', 'manager'].includes(req.user.role) && !isOwner(doc, req.user._id) } });
+  res.json({ success: true, document: doc, permissions: { canEdit: isOwner(doc, req.user._id) || req.user.role === 'admin', canReview: ['admin', 'manager'].includes(req.user.role) && !isOwner(doc, req.user._id), canAskAI: canAskAI(doc, req.user) } });
 });
 
 exports.update = asyncHandler(async (req, res) => {
@@ -163,8 +169,9 @@ exports.unshare = asyncHandler(async (req, res) => {
 exports.submit = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req, { edit: true });
   if (doc.aiStatus === 'pending') throw new AppError('Wait for the AI analysis to finish before submitting', 409);
+  if (!doc.fieldsVerified) throw new AppError('Confirm the extracted fields before submitting this document for review', 409);
   const updated = await Document.findOneAndUpdate(
-    { _id: doc._id, status: { $in: ['draft', 'rejected'] } }, 
+    { _id: doc._id, status: { $in: ['draft', 'rejected'] } }, // atomic guard against double-submit
     { status: 'in_review', submittedAt: new Date(), reviewer: null, reviewNote: null, reviewedAt: null },
     { new: true }
   ).populate(POPULATE);
@@ -185,4 +192,40 @@ exports.review = asyncHandler(async (req, res) => {
   if (!updated) throw new AppError('This document is not awaiting review (someone may have already decided)', 409);
   await audit.log(req, `document.${decision}`, { ...updated.toObject(), targetType: 'Document' }, { note });
   res.json({ success: true, document: updated });
+});
+
+// Date fields such as "Due date" or "Expiry" that are overdue or fall within the next 30 days.
+const DATE_KEY = /due|expir|renew|deadline|end date|valid (until|through|to)/i;
+async function dueAlerts(uid) {
+  const docs = await Document.find({ owner: uid, 'extractedFields.key': DATE_KEY }).select('title extractedFields');
+  const today = new Date().setUTCHours(0, 0, 0, 0);
+  return docs.flatMap((d) => d.extractedFields.filter((f) => DATE_KEY.test(f.key)).map((f) => {
+    const text = String(f.value || '').trim();
+    const iso = text.match(/\d{4}-\d{2}-\d{2}/);
+    // Only full dates with a four-digit year; values such as "Net 30" are skipped.
+    const time = iso ? Date.parse(iso[0]) : /\b20\d{2}\b/.test(text) ? Date.parse(`${text} UTC`) : NaN;
+    const days = Math.round((time - today) / 86400000);
+    return { documentId: d._id, title: d.title, label: f.key, date: new Date(time || 0), days };
+  })).filter((a) => a.days <= 30).sort((a, b) => a.days - b.days).slice(0, 8);
+}
+
+// GET /api/documents/stats – personal dashboard numbers
+exports.stats = asyncHandler(async (req, res) => {
+  const uid = req.user._id;
+  const [agg] = await Document.aggregate([
+    { $match: { owner: uid } },
+    { $facet: {
+      byStatus: [{ $group: { _id: '$status', n: { $sum: 1 } } }],
+      byCategory: [{ $group: { _id: '$category', n: { $sum: 1 } } }],
+      storage: [{ $group: { _id: null, bytes: { $sum: '$size' } } }],
+    } },
+  ]);
+  const alerts = await dueAlerts(uid);
+  const [shared, pendingReview, recent] = await Promise.all([
+    Document.countDocuments({ sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }),
+    ['admin', 'manager'].includes(req.user.role) ? Document.countDocuments({ status: 'in_review', owner: { $ne: uid } }) : 0,
+    Document.find({ owner: uid }).sort('-createdAt').limit(5),
+  ]);
+  const toMap = (arr) => Object.fromEntries(arr.map((x) => [x._id, x.n]));
+  res.json({ success: true, byStatus: toMap(agg.byStatus), byCategory: toMap(agg.byCategory), storageBytes: agg.storage[0]?.bytes || 0, shared, pendingReview, recent, alerts });
 });

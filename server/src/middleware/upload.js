@@ -8,6 +8,7 @@ const AppError = require('../utils/AppError');
 const UPLOAD_DIR = path.join(__dirname, '../../uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
+// Allowed extensions -> accepted MIME types
 const ALLOWED = {
   '.pdf': ['application/pdf'],
   '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
@@ -36,11 +37,12 @@ const fileFilter = (_req, file, cb) => {
 
 const upload = multer({ storage, fileFilter, limits: { fileSize: MAX_BYTES, files: 1 } });
 
+// Magic-byte check so a renamed file cannot slip past the extension/MIME test.
 const SIGNATURES = { '.pdf': '25504446', '.docx': '504b0304', '.png': '89504e47', '.jpg': 'ffd8ff', '.jpeg': 'ffd8ff', '.webp': '52494646' };
 async function verifySignature(file) {
   const ext = path.extname(file.originalname).toLowerCase();
   const sig = SIGNATURES[ext];
-  if (!sig) return;
+  if (!sig) return; // plain-text formats have no signature
   const fh = await fsp.open(file.path, 'r');
   const buf = Buffer.alloc(4);
   await fh.read(buf, 0, 4, 0);
@@ -48,11 +50,13 @@ async function verifySignature(file) {
   if (!buf.toString('hex').startsWith(sig)) throw new AppError('File content does not match its extension', 415);
 }
 
+// Single-file upload middleware with friendly errors.
 const single = (req, res, next) =>
   upload.single('file')(req, res, async (err) => {
     if (err) return next(err);
     if (!req.file) return next(new AppError('No file uploaded. Attach a file in the "file" field.', 400));
     try {
+      // An empty file has nothing to read or extract, so reject it before it is stored.
       if (req.file.size === 0) throw new AppError('The file is empty', 400);
       await verifySignature(req.file);
       next();
@@ -61,4 +65,5 @@ const single = (req, res, next) =>
       next(e);
     }
   });
+
 module.exports = { single, UPLOAD_DIR, ALLOWED, MAX_BYTES };

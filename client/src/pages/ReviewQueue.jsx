@@ -11,12 +11,12 @@ export default function ReviewQueue() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [target, setTarget] = useState(null); // { doc, decision }
+  const [target, setTarget] = useState(null); 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = () => { setData(null); setError(''); api.get('/documents', { params: { scope: 'review', status: tab, page } }).then(({ data: d }) => setData(d)).catch((e) => setError(errMsg(e))); };
-  useEffect(load, [tab, page]); // eslint-disable-line
+  useEffect(load, [tab, page]); 
 
   const decide = async () => {
     if (target.decision === 'rejected' && !note.trim()) return toast.error('Add a note explaining the rejection.');

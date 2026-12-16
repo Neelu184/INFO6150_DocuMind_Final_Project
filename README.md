@@ -4,7 +4,7 @@
 
 DocuMind lets a team **upload documents (invoices, contracts, policies…), have an LLM summarise them and extract the key fields, confirm those fields, ask questions with cited answers, share documents, and send them through a manager approval workflow** – with an admin console and audit trail.
 
-**Live URL:** _add after deployment_ · **API docs (Swagger):** `/docs`
+**Live URL:** https://documindpro.netlify.app · **API docs (Swagger):** `https://documind-api-zwzn.onrender.com/docs`
 
 ## Features
 
@@ -20,6 +20,15 @@ DocuMind lets a team **upload documents (invoices, contracts, policies…), have
 | **Export** | Extracted data as CSV / JSON / TXT |
 | **Admin** | User management, analytics dashboard, audit log of every important action |
 | **Quality** | Validation on client + server, rate limiting, consistent error responses, optimistic concurrency |
+
+## Team
+
+| Member | Main responsibility |
+|---|---|
+| Neelu | Repo and integration, dashboard and due-date alerts, analytics, deployment, documentation |
+| Karthik | Authentication, sessions, roles, user management, Google OAuth |
+| Nidhi | Upload, documents, sharing, review workflow, export |
+| Yakai | Gemini integration, extraction, chatbot, AI testing |
 
 ## Tech stack
 
@@ -88,7 +97,7 @@ Open **http://localhost:5173**. Swagger docs: **http://localhost:5000/docs**.
 | `SESSION_SECRET` | Long random string used to sign session cookies |
 | `CLIENT_URL` | Where the React app runs (`http://localhost:5173` in dev; your live URL in production) |
 | `GEMINI_API_KEY` | Free key from <https://aistudio.google.com/apikey>. Without it the app still works (basic extraction) but the chatbot is disabled |
-| `GEMINI_MODEL` | Defaults to `gemini-flash-latest`; the server automatically falls back to `gemini-2.5-flash` if a model is retired |
+| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`; the server automatically tries `gemini-flash-latest` and `gemini-flash-lite-latest` if a model is retired |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_CALLBACK_URL` | Google OAuth (below). Without them the Google button is hidden |
 | `MAX_FILE_MB` | Upload size limit (default 10) |
 
@@ -96,7 +105,7 @@ Open **http://localhost:5173**. Swagger docs: **http://localhost:5000/docs**.
 
 1. Go to <https://console.cloud.google.com> → create a project → **APIs & Services → OAuth consent screen** (External, add your email as a test user).
 2. **Credentials → Create credentials → OAuth client ID → Web application.**
-3. **Authorized redirect URI:** `http://localhost:5000/api/auth/google/callback` (add your deployed URL's `/api/auth/google/callback` too).
+3. **Authorized redirect URI:** `http://localhost:5000/api/auth/google/callback` and `https://documindpro.netlify.app/api/auth/google/callback`.
 4. Copy the Client ID and Secret into `server/.env`, restart the server. The **Continue with Google** button appears on the login page.
 
 ## The three required end-to-end flows (+ more)
@@ -119,6 +128,19 @@ Interactive docs for **every** endpoint (descriptions, parameters, request bodie
 | Assistant | `POST /chat` · `GET/DELETE /chat/history` |
 | Admin | `GET /admin/stats` · `GET /admin/activity` |
 
+### Using the AI endpoints
+
+All routes need a signed-in session (`POST /api/auth/login` first). Set `GEMINI_API_KEY` in `server/.env`; without it, uploads still work with basic extraction and the chatbot replies that AI is not configured.
+
+- **Automatic extraction:** `POST /api/documents` (multipart field `file`) returns the document with `aiStatus: "pending"`. Gemini then fills `summary`, `category`, `tags` and `extractedFields` in the background, and `aiStatus` becomes `done`. `POST /api/documents/{id}/analyze` re-runs it.
+- **Ask one document:** `POST /api/chat` with `{ "message": "What is the monthly rent?", "documentId": "<id>" }`.
+- **Ask the whole workspace:** the same call without `documentId`. It searches every document you can see.
+- The reply has `content` (an answer with `[1]`-style citations) and `sources` (`documentId`, `title`, `snippet`).
+- **History:** `GET /api/chat/history?documentId=<id>` loads the conversation, and `DELETE` with the same query clears it.
+- Limits: 15 questions per minute per user, and 1,500 characters per question.
+
+Accuracy results (10 test questions, 4 file formats) are in [`docs/AI_TEST_REPORT.md`](docs/AI_TEST_REPORT.md).
+
 ## External APIs used
 
 - **Google Gemini API** (`generativelanguage.googleapis.com`) – document analysis, OCR-style transcription, chat. Errors are handled with retries/back-off for 429/5xx, model fallback, and a graceful degraded mode (basic extraction) when the key is missing or the call fails.
@@ -136,17 +158,25 @@ bcrypt (cost 12) password hashing · httpOnly, SameSite session cookies stored i
 
 ## Deployment (bonus +10)
 
-The production server also serves the React build, so **one service** is enough.
+The app is deployed as two services:
 
-1. Create a free **MongoDB Atlas** cluster, a database user, allow network access (0.0.0.0/0 for the demo), and copy the `mongodb+srv://…` string.
-2. On **Render** (or Railway): New **Web Service** from the GitHub repo.
-   - Build command: `npm run build`
-   - Start command: `npm start`
-   - Env vars: `NODE_ENV=production`, `MONGODB_URI`, `SESSION_SECRET`, `GEMINI_API_KEY`, `CLIENT_URL=https://<your-app>.onrender.com`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL=https://<your-app>.onrender.com/api/auth/google/callback`
-3. Add that callback URL in the Google console, deploy, then run the seed once (Render shell: `npm run seed`).
-4. Put the live URL at the top of this README and in the submission.
+| Part | Host | Address |
+|---|---|---|
+| React client | Netlify | https://documindpro.netlify.app |
+| Express API + Swagger | Render | https://documind-api-zwzn.onrender.com |
+| Database | MongoDB Atlas | free cluster |
 
-> Note: free hosts have ephemeral disks – uploaded files reset on redeploy. For a permanent store, switch `middleware/upload.js` to Cloudinary/S3 (allowed by the guidelines).
+Netlify forwards every `/api/*` request to Render through `netlify.toml`, so the browser talks to one address and session cookies and Google sign-in work.
+
+**Render:** root `server`, build `npm install`, start `npm start`. Environment variables: `NODE_ENV=production`, `MONGODB_URI`, `SESSION_SECRET`, `GEMINI_API_KEY`, `CLIENT_URL=https://documindpro.netlify.app`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL=https://documindpro.netlify.app/api/auth/google/callback`.
+
+**Netlify:** base `client`, build `npm run build`, publish `dist`.
+
+**Google Cloud:** add the callback URL above as an authorized redirect URI. Seed the demo accounts once with `npm run seed` against the Atlas connection string.
+
+> Note: Render's free tier sleeps when idle, so the first request can take about a minute. Uploaded files are stored on local disk and reset when Render redeploys.
+
+Due-date alerts: the dashboard lists your documents' due or expiry dates that are overdue or within 30 days.
 
 ## Deviations & clarifications (as required by the guidelines)
 
@@ -154,6 +184,7 @@ The production server also serves the React build, so **one service** is enough.
 - **MVC "View":** the View layer is the React client; the Express server contains Models, Controllers and Routes.
 - **File storage:** local disk via Multer (allowed option).
 - **Database:** MongoDB (preferred option).
+- **Deployment:** the client and API are hosted separately (Netlify and Render) instead of one service, with `/api` proxied through Netlify.
 
 ## Manual test checklist
 
@@ -175,9 +206,3 @@ The production server also serves the React build, so **one service** is enough.
 - **Gemini 429 errors** – free-tier rate limit; wait a minute (the server already retries). Use a lighter model via `GEMINI_MODEL`.
 - **Google sign-in redirect mismatch** – the redirect URI in Google Console must exactly match `GOOGLE_CALLBACK_URL`.
 
-## Netlify deployment (replaces the single-service option)
-1. Render web service: root `server`, build `npm ci`, start `npm start`. Set `NODE_ENV=production`, `MONGODB_URI` (Atlas), `SESSION_SECRET`, `GEMINI_API_KEY`, the Google keys, `CLIENT_URL=https://<site>.netlify.app` and `GOOGLE_CALLBACK_URL=https://<site>.netlify.app/api/auth/google/callback`.
-2. Put the Render address in `netlify.toml`, then import the repo in Netlify.
-3. Add the same callback URL in Google Cloud. Swagger is at `https://<render-address>/docs`.
-
-Due-date alerts: the dashboard lists your documents' due or expiry dates that are overdue or within 30 days.

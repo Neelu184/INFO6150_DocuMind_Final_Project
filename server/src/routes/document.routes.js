@@ -5,9 +5,14 @@ const validate = require('../middleware/validate');
 const upload = require('../middleware/upload');
 const Document = require('../models/Document');
 const { requireAuth, requireRole } = require('../middleware/auth');
+
 const id = param('id').isMongoId().withMessage('Invalid document id');
 
 router.use(requireAuth);
+
+// Dashboard numbers and due-date alerts (must come before '/:id')
+router.get('/stats', ctrl.stats);
+
 router.post('/', upload.single, ctrl.upload);
 router.get('/', ctrl.list);
 router.get('/:id', id, validate, ctrl.get);
@@ -31,4 +36,5 @@ router.delete('/:id/share/:userId', id, param('userId').isMongoId(), validate, c
 router.post('/:id/submit', id, validate, ctrl.submit);
 router.post('/:id/review', requireRole('admin', 'manager'), id, body('decision').isIn(['approved', 'rejected']).withMessage('Decision must be approved or rejected'), body('note').optional().isString().isLength({ max: 1000 }),
   body('note').if(body('decision').equals('rejected')).trim().notEmpty().withMessage('Add a note explaining the rejection'), validate, ctrl.review);
+
 module.exports = router;

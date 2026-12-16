@@ -18,13 +18,12 @@ export default function Documents() {
 
   const set = (patch) => { const next = new URLSearchParams(params); Object.entries({ page: 1, ...patch }).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k))); setParams(next); };
 
-  // debounce the search box
-  useEffect(() => { const t = setTimeout(() => { if (q !== (params.get('q') || '')) set({ q }); }, 350); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { const t = setTimeout(() => { if (q !== (params.get('q') || '')) set({ q }); }, 350); return () => clearTimeout(t); }, [q]); // eslint-disable-line
 
   useEffect(() => {
     setData(null); setError('');
     api.get('/documents', { params: { scope, status, category, page, q: params.get('q') || undefined } }).then(({ data: d }) => setData(d)).catch((e) => setError(errMsg(e)));
-  }, [scope, status, category, page, params.get('q')]); 
+  }, [scope, status, category, page, params.get('q')]); // eslint-disable-line
 
   const tabs = [['mine', 'My documents'], ['shared', 'Shared with me'], ...(user.role === 'admin' ? [['all', 'All documents']] : [])];
 

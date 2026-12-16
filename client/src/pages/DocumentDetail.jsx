@@ -26,8 +26,9 @@ export default function DocumentDetail() {
     try { const { data } = await api.get(`/documents/${id}`); setDoc(data.document); setPerm(data.permissions); setFields((f) => (dirty ? f : data.document.extractedFields.map((x) => ({ ...x })))); setError(''); }
     catch (e) { setError(errMsg(e)); }
   }, [id, dirty]);
-  useEffect(() => { load(); }, [id]); 
+  useEffect(() => { load(); }, [id]); // eslint-disable-line
 
+  // poll while the AI is still reading the document
   useEffect(() => {
     clearInterval(pollRef.current);
     if (doc?.aiStatus === 'pending') pollRef.current = setInterval(load, 2500);
@@ -55,7 +56,7 @@ export default function DocumentDetail() {
   const reanalyze = async () => { const r = await run(() => api.post(`/documents/${id}/analyze`)); if (r) { setDirty(false); setDoc(r.data.document); } };
   const remove = async () => { const r = await run(() => api.delete(`/documents/${id}`), 'Document deleted'); if (r) navigate('/documents'); };
 
-  const tabs = [['overview', 'Overview'], ['ask', 'Ask AI'], ['sharing', 'Sharing'], ['review', 'Review']];
+  const tabs = [['overview', 'Overview'], ...(perm.canAskAI ? [['ask', 'Ask AI']] : []), ['sharing', 'Sharing'], ['review', 'Review']];
 
   return (
     <div className="space-y-6">
@@ -80,8 +81,8 @@ export default function DocumentDetail() {
 
       {isOwnerOrAdmin && ['draft', 'rejected'].includes(doc.status) && (
         <div className="card flex flex-wrap items-center justify-between gap-3 border-l-4 border-l-brand p-4">
-          <div><p className="font-semibold">{doc.status === 'rejected' ? 'Rejected – fix the issues and resubmit' : 'Ready to send for approval?'}</p><p className="text-sm text-muted">{doc.status === 'rejected' && doc.reviewNote ? `Reviewer note: ${doc.reviewNote}` : 'Confirm the extracted fields first, then submit to a manager.'}</p></div>
-          <button className="btn-primary" onClick={submitForReview} disabled={pending}><Send className="h-4 w-4" />Submit for review</button>
+          <div><p className="font-semibold">{doc.status === 'rejected' ? 'Rejected – fix the issues and resubmit' : 'Ready to send for approval?'}</p><p className="text-sm text-muted">{doc.status === 'rejected' && doc.reviewNote ? `Reviewer note: ${doc.reviewNote}` : doc.fieldsVerified ? 'Your fields are confirmed. Submit this document to a manager for approval.' : 'Review the AI-extracted fields and confirm them before submitting.'}</p></div>
+          <button className="btn-primary" onClick={submitForReview} disabled={pending || !doc.fieldsVerified}><Send className="h-4 w-4" />Submit for review</button>
         </div>
       )}
       {perm.canReview && doc.status === 'in_review' && (
@@ -134,7 +135,7 @@ export default function DocumentDetail() {
         </div>
       )}
 
-      {tab === 'ask' && <ChatPanel documentId={id} suggestions={['Summarise the key points', 'What are the important dates?', 'What amounts or fees are mentioned?', 'Are there any obligations or risks?']} />}
+      {tab === 'ask' && perm.canAskAI && <ChatPanel documentId={id} suggestions={['Summarise the key points', 'What are the important dates?', 'What amounts or fees are mentioned?', 'Are there any obligations or risks?']} />}
       {tab === 'sharing' && <Sharing doc={doc} canManage={isOwnerOrAdmin} onChange={setDoc} run={run} />}
       {tab === 'review' && <ReviewHistory doc={doc} />}
 
@@ -236,7 +237,7 @@ function Sharing({ doc, canManage, onChange, run }) {
   }, [q, canManage]);
 
   const share = async () => {
-    const r = await run(() => api.post(`/documents/${doc._id}/share`, { userId: pick, permission, expiresAt: expires ? new Date(expires).toISOString() : undefined }), 'Shared');
+    const r = await run(() => api.post(`/documents/${doc._id}/share`, { userId: pick, permission, expiresAt: expires ? new Date(`${expires}T23:59:59.999`).toISOString() : undefined }), 'Shared');
     if (r) { onChange(r.data.document); setPick(''); setExpires(''); }
   };
   const unshare = async (uid) => { const r = await run(() => api.delete(`/documents/${doc._id}/share/${uid}`), 'Access removed'); if (r) onChange(r.data.document); };
@@ -251,9 +252,10 @@ function Sharing({ doc, canManage, onChange, run }) {
             {results.map((u) => <option key={u._id} value={u._id}>{u.name} — {u.email} ({u.role})</option>)}
           </select>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="label" htmlFor="perm">Access</label><select id="perm" className="input" value={permission} onChange={(e) => setPermission(e.target.value)}><option value="view">Can view and ask AI</option><option value="comment">Can comment</option></select></div>
-            <div><label className="label" htmlFor="exp">Expires (optional)</label><input id="exp" type="date" className="input" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
+            <div><label className="label" htmlFor="perm">Access</label><select id="perm" className="input" value={permission} onChange={(e) => setPermission(e.target.value)}><option value="view">Can view and ask AI</option><option value="comment">Can view only</option></select></div>
+            <div><label className="label" htmlFor="exp">Access expires on (optional)</label><input id="exp" type="date" className="input" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
           </div>
+          <p className="text-xs text-muted">View-only access does not include Ask AI. The expiry date removes access; it is not the document’s due date.</p>
           <button className="btn-primary" disabled={!pick} onClick={share}>Share</button>
         </section>
       )}
@@ -263,7 +265,7 @@ function Sharing({ doc, canManage, onChange, run }) {
           <li className="flex items-center justify-between py-2.5"><span><span className="font-semibold">{doc.owner?.name}</span><span className="block text-xs text-muted">{doc.owner?.email}</span></span><span className="text-xs text-muted">Owner</span></li>
           {doc.sharedWith.map((s) => (
             <li key={s.user?._id} className="flex items-center justify-between gap-3 py-2.5">
-              <span className="min-w-0"><span className="font-semibold">{s.user?.name}</span><span className="block truncate text-xs text-muted">{s.user?.email} · {s.permission}{s.expiresAt ? ` · expires ${fmtDate(s.expiresAt)}` : ''}</span></span>
+              <span className="min-w-0"><span className="font-semibold">{s.user?.name}</span><span className="block truncate text-xs text-muted">{s.user?.email} · { (s.permission === 'comment' ? 'View only' : 'View and ask AI') }{s.expiresAt ? ` · access expires ${fmtDate(s.expiresAt)}` : ''}</span></span>
               {canManage && <button className="btn-ghost btn-sm" onClick={() => unshare(s.user._id)}>Remove</button>}
             </li>
           ))}

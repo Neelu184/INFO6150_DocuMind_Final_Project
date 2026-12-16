@@ -78,6 +78,7 @@ export default function Upload() {
           <div><label className="label" htmlFor="title">Title</label><input id="title" className="input" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} placeholder="Defaults to the file name" /></div>
           <div><label className="label" htmlFor="category">Category</label><select id="category" className="input capitalize" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Let AI decide</option>{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
         </div>
+
         <button className="btn-primary w-full sm:w-auto" disabled={busy || !file}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Upload and analyse</button>
       </form>
     </div>
