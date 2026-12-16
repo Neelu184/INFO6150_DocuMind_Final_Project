@@ -265,7 +265,7 @@ function Sharing({ doc, canManage, onChange, run }) {
           <li className="flex items-center justify-between py-2.5"><span><span className="font-semibold">{doc.owner?.name}</span><span className="block text-xs text-muted">{doc.owner?.email}</span></span><span className="text-xs text-muted">Owner</span></li>
           {doc.sharedWith.map((s) => (
             <li key={s.user?._id} className="flex items-center justify-between gap-3 py-2.5">
-              <span className="min-w-0"><span className="font-semibold">{s.user?.name}</span><span className="block truncate text-xs text-muted">{s.user?.email} · {s.permission}{s.expiresAt ? ` · expires ${fmtDate(s.expiresAt)}` : ''}</span></span>
+              <span className="min-w-0"><span className="font-semibold">{s.user?.name}</span><span className="block truncate text-xs text-muted">{s.user?.email} · { (s.permission === 'comment' ? 'View only' : 'View and ask AI') }{s.expiresAt ? ` · access expires ${fmtDate(s.expiresAt)}` : ''}</span></span>
               {canManage && <button className="btn-ghost btn-sm" onClick={() => unshare(s.user._id)}>Remove</button>}
             </li>
           ))}
