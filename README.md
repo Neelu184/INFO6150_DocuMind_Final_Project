@@ -28,7 +28,7 @@ DocuMind lets a team **upload documents (invoices, contracts, policies…), have
 | Neelu | Repo and integration, dashboard and due-date alerts, analytics, deployment, documentation |
 | Karthik | Authentication, sessions, roles, user management, Google OAuth |
 | Nidhi | Upload, documents, sharing, review workflow, export |
-| Yakai | Gemini integration, extraction, chatbot, AI testing |
+| Yikai | Gemini integration, extraction, chatbot, AI testing |
 
 ## Tech stack
 
@@ -139,7 +139,7 @@ All routes need a signed-in session (`POST /api/auth/login` first). Set `GEMINI_
 - **History:** `GET /api/chat/history?documentId=<id>` loads the conversation, and `DELETE` with the same query clears it.
 - Limits: 15 questions per minute per user, and 1,500 characters per question.
 
-Accuracy results (10 test questions, 4 file formats) are in [`docs/AI_TEST_REPORT.md`](docs/AI_TEST_REPORT.md).
+Accuracy results (10 test questions across 4 files in 3 formats) are in [`docs/AI_TEST_REPORT.md`](docs/AI_TEST_REPORT.md).
 
 ## External APIs used
 
