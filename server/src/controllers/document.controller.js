@@ -10,6 +10,7 @@ const audit = require('../services/audit.service');
 const { processDocument } = require('../services/processing.service');
 const { UPLOAD_DIR } = require('../middleware/upload');
 
+// Reuse the same safe display fields whenever a document is returned; never expose full user records.
 const POPULATE = [
   { path: 'owner', select: 'name email' },
   { path: 'reviewer', select: 'name email' },
@@ -19,18 +20,24 @@ const REVIEW_STATES = ['in_review', 'approved', 'rejected'];
 const idOf = (x) => String(x?._id || x);
 const isOwner = (doc, u) => idOf(doc.owner) === idOf(u);
 
+// Central read-access rule: admins and owners always see the document; managers see review items;
+// other users need an active share. An expired share stops granting access immediately.
 function canView(doc, user) {
   if (user.role === 'admin' || isOwner(doc, user._id)) return true;
   if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true; // reviewers see submitted docs
   return doc.sharedWith.some((s) => idOf(s.user) === idOf(user._id) && (!s.expiresAt || s.expiresAt > new Date()));
 }
 
+// AI access is checked separately from read access so document visibility does not automatically
+// grant every capability. Shared users must meet the permission rule below.
 function canAskAI(doc, user) {
   if (user.role === 'admin' || isOwner(doc, user._id)) return true;
   if (user.role === 'manager' && REVIEW_STATES.includes(doc.status)) return true;
   return doc.sharedWith.some((s) => idOf(s.user) === idOf(user._id) && s.permission === 'view' && (!s.expiresAt || s.expiresAt > new Date()));
 }
 
+// Keep lookup and authorization in one place so individual routes cannot forget the access check.
+// `withText` opts into the large extracted-text field, which the schema normally excludes.
 async function loadDoc(req, { edit = false, withText = false } = {}) {
   let q = Document.findById(req.params.id).populate(POPULATE);
   if (withText) q = q.select('+text');
@@ -49,7 +56,8 @@ exports.upload = asyncHandler(async (req, res) => {
   const title = (req.body.title || path.parse(f.originalname).name).trim().slice(0, 150);
   const doc = await Document.create({ title, originalName: f.originalname, storedName: f.filename, mimeType: f.mimetype, size: f.size, owner: req.user._id, category });
   await audit.log(req, 'document.upload', { ...doc.toObject(), targetType: 'Document' }, { size: f.size });
-  processDocument(doc._id).catch((e) => console.error('processing failed', e)); // async – client polls aiStatus
+  // Processing runs in the background so the upload response is quick; the UI checks aiStatus for completion.
+  processDocument(doc._id).catch((e) => console.error('processing failed', e));
   res.status(201).json({ success: true, document: doc });
 });
 
@@ -57,6 +65,7 @@ exports.list = asyncHandler(async (req, res) => {
   const { scope = 'mine', q, status, category, page = 1, limit = 12 } = req.query;
   const uid = req.user._id;
   let filter;
+  // Shared results exclude expired invitations at query time, not just when a document is opened.
   if (scope === 'shared') filter = { sharedWith: { $elemMatch: { user: uid, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } };
   else if (scope === 'review') {
     if (!['admin', 'manager'].includes(req.user.role)) throw new AppError('Only managers and administrators can review documents', 403);
@@ -87,8 +96,11 @@ exports.get = asyncHandler(async (req, res) => {
 exports.update = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req, { edit: true });
   if (doc.status === 'in_review') throw new AppError('This document is awaiting review and cannot be edited', 409);
+  // Optimistic concurrency: reject a stale editor instead of silently overwriting another user's newer save.
   if (req.body.version !== undefined && Number(req.body.version) !== doc.__v) throw new AppError('This document was changed by someone else. Reload and try again.', 409);
   ['title', 'category', 'tags', 'summary', 'extractedFields', 'fieldsVerified'].forEach((k) => { if (req.body[k] !== undefined) doc.set(k, req.body[k]); });
+  // Any manual change to extracted facts invalidates the previous verification unless the client
+  // explicitly submits a new verification value in the same request.
   if (req.body.extractedFields !== undefined && req.body.fieldsVerified === undefined) doc.fieldsVerified = false;
   await doc.save();
   await audit.log(req, 'document.update', { ...doc.toObject(), targetType: 'Document' });
@@ -147,8 +159,10 @@ exports.share = asyncHandler(async (req, res) => {
   const target = await User.findOne({ _id: req.body.userId, isActive: true });
   if (!target) throw new AppError('User not found', 404);
   if (isOwner(doc, target._id)) throw new AppError('The owner already has access', 400);
+  // Reject an already-expired share; the same expiry is enforced by read/AI access checks.
   if (req.body.expiresAt && new Date(req.body.expiresAt) <= new Date()) throw new AppError('Expiry must be in the future', 400);
   const entry = { user: target._id, permission: req.body.permission || 'view', sharedAt: new Date(), expiresAt: req.body.expiresAt || undefined };
+  // Sharing again updates that person's existing permission/expiry instead of creating duplicate entries.
   const existing = doc.sharedWith.find((s) => idOf(s.user) === idOf(target._id));
   if (existing) Object.assign(existing, entry); else doc.sharedWith.push(entry);
   await doc.save();
@@ -170,6 +184,8 @@ exports.submit = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req, { edit: true });
   if (doc.aiStatus === 'pending') throw new AppError('Wait for the AI analysis to finish before submitting', 409);
   if (!doc.fieldsVerified) throw new AppError('Confirm the extracted fields before submitting this document for review', 409);
+  // Only draft/rejected documents may enter review. Including the allowed prior states in the database
+  // filter makes this transition atomic, even if two submit requests arrive together.
   const updated = await Document.findOneAndUpdate(
     { _id: doc._id, status: { $in: ['draft', 'rejected'] } }, // atomic guard against double-submit
     { status: 'in_review', submittedAt: new Date(), reviewer: null, reviewNote: null, reviewedAt: null },
@@ -184,6 +200,8 @@ exports.review = asyncHandler(async (req, res) => {
   const doc = await loadDoc(req);
   if (isOwner(doc, req.user._id)) throw new AppError('You cannot review your own document', 403);
   const { decision, note } = req.body;
+  // Compare-and-set transition: only a document still in review can be decided, so a second reviewer
+  // receives a conflict rather than overwriting the first reviewer's decision.
   const updated = await Document.findOneAndUpdate(
     { _id: doc._id, status: 'in_review' }, // atomic: two reviewers cannot both decide
     { status: decision, reviewer: req.user._id, reviewNote: note || '', reviewedAt: new Date() },
@@ -212,6 +230,7 @@ async function dueAlerts(uid) {
 // GET /api/documents/stats – personal dashboard numbers
 exports.stats = asyncHandler(async (req, res) => {
   const uid = req.user._id;
+  // $facet computes the dashboard breakdowns from one owner-filtered collection pass.
   const [agg] = await Document.aggregate([
     { $match: { owner: uid } },
     { $facet: {
