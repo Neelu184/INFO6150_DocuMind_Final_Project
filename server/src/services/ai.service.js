@@ -6,6 +6,7 @@ const CATEGORIES = ['invoice', 'contract', 'policy', 'form', 'report', 'other'];
 
 const isConfigured = () => Boolean(process.env.GEMINI_API_KEY);
 // Try the configured model first, then known fallbacks if the API no longer recognizes it.
+// A 404 advances to the next model; transient network/429/5xx failures are retried before moving on.
 const models = () => [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'])];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,7 +39,7 @@ async function generate({ system, contents, json = false, temperature = 0.2 }) {
       }
       const body = await res.text();
       const err = new AppError(`Gemini API error ${res.status}: ${body.slice(0, 200)}`, res.status === 429 ? 429 : 502);
-      // model not found -> try next model, but keep an earlier "busy" error so the user sees the real cause
+      // Model not found -> try the next model, but preserve an earlier transient/busy error for the final response.
       if (res.status === 404) { lastErr = lastErr || err; break; }
       lastErr = err;
       if (res.status === 429 || res.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }

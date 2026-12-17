@@ -9,6 +9,7 @@ const audit = require('../services/audit.service');
 // Same rule as canView in document.controller: managers only see documents that were submitted for review.
 const REVIEW_STATES = ['in_review', 'approved', 'rejected'];
 
+// Chat scope uses the active-share rule; expired shares are excluded from retrieval.
 const accessible = (uid) => ({ $or: [{ owner: uid }, { sharedWith: { $elemMatch: { user: uid, permission: 'view', $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } } }] });
 
 const canAskAI = (doc, user) => {
@@ -22,6 +23,8 @@ async function scopeDocs(req, documentId) {
   if (documentId) {
     const doc = await Document.findOne({ _id: documentId, ...accessible(req.user._id) }).select('+text');
     // admins may chat with any document; managers only with documents under review (never someone else's draft)
+    // Owners/shared users are checked first. This fallback adds admin and manager review access
+    // without allowing a manager to open another user's draft.
     const fallback = doc
       || (req.user.role === 'admin' ? await Document.findById(documentId).select('+text')
         : req.user.role === 'manager' ? await Document.findOne({ _id: documentId, status: { $in: REVIEW_STATES } }).select('+text')
@@ -38,12 +41,15 @@ exports.ask = asyncHandler(async (req, res) => {
   const { message, documentId } = req.body;
   if (!ai.isConfigured()) throw new AppError('The AI assistant is not configured yet. Add GEMINI_API_KEY to server/.env and restart the server.', 503);
   const docs = await scopeDocs(req, documentId);
+  // Retrieve a small set of relevant text chunks instead of sending entire documents to Gemini.
   const chunks = topChunks(docs, message, documentId ? 8 : 6);
+  // Load the six most recent turns, then reverse them so the model receives oldest-to-newest context.
   const history = (await ChatMessage.find({ user: req.user._id, document: documentId || null }).sort('-createdAt').limit(6)).reverse();
   let reply;
   try {
     reply = await ai.answer(message, chunks, history);
   } catch (e) {
+    // Preserve intentional API errors; translate unexpected provider/runtime failures to HTTP 502.
     throw e instanceof AppError ? e : new AppError(`AI request failed: ${e.message}`, 502);
   }
   const sources = [...new Map(chunks.map((c) => [String(c.documentId), { documentId: c.documentId, title: c.title, snippet: c.text.slice(0, 220) }])).values()];

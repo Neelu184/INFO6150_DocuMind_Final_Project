@@ -36,6 +36,7 @@ exports.register = asyncHandler(async (req, res) => {
 exports.login = asyncHandler(async (req, res) => {
   const { email, password } = matchedData(req, { locations: ['body'] });
 
+  // The password field is excluded by default, so explicitly select it only for credential verification.
   const user = await User.findOne({ email }).select('+password');
   const valid = user ? await user.comparePassword(password) : await bcrypt.compare(password, DUMMY_HASH) && false;
 
@@ -72,6 +73,7 @@ exports.googleStart = (req, res, next) => {
 /** GET /api/auth/google/callback – Google returns here; start a session and go to the app. */
 exports.googleCallback = (req, res, next) => {
   if (!googleEnabled) return res.redirect(loginError('google_disabled'));
+  // Passport verifies Google's callback; this handler then creates the app session and redirects the browser.
   return passport.authenticate('google', async (err, user, info) => {
     try {
       if (err) throw err;

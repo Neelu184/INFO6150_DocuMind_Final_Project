@@ -6,8 +6,10 @@ const asyncHandler = require('../utils/asyncHandler');
 
 // GET /api/admin/stats – system-wide analytics
 exports.stats = asyncHandler(async (_req, res) => {
+  // Include today plus the previous 13 days so the chart always has a 14-day window.
   const since = new Date(Date.now() - 13 * 24 * 3600 * 1000);
   since.setHours(0, 0, 0, 0);
+  // Independent aggregates run together to avoid serial database round-trips for the dashboard.
   const [users, docsByStatus, docsByCategory, storage, perDay, chats, aiStatus] = await Promise.all([
     User.aggregate([{ $group: { _id: '$role', n: { $sum: 1 } } }]),
     Document.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
@@ -18,6 +20,7 @@ exports.stats = asyncHandler(async (_req, res) => {
     Document.aggregate([{ $group: { _id: '$aiStatus', n: { $sum: 1 } } }]),
   ]);
   const toMap = (a) => Object.fromEntries(a.map((x) => [x._id, x.n]));
+  // Fill missing dates with zero later, so the chart has a continuous 14-day timeline.
   const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(since.getTime() + i * 24 * 3600 * 1000); return d.toISOString().slice(0, 10); });
   const perDayMap = toMap(perDay);
   res.json({
