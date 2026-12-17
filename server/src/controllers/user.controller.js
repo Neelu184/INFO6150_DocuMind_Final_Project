@@ -20,6 +20,7 @@ const isActiveAdmin = (u) => u.role === 'admin' && u.isActive;
  * Ends every session of a user (e.g. after a password reset or deletion), except `keepSessionId`.
  * connect-mongo stores each session as a JSON string containing {"passport":{"user":"<id>"}}.
  */
+// Sessions are stored as serialized Passport data; remove every session containing this user id.
 async function endSessions(userId, keepSessionId) {
   const filter = { session: { $regex: `"passport":\\{"user":"${String(userId)}"\\}` } };
   if (keepSessionId) filter._id = { $ne: keepSessionId };
@@ -31,6 +32,8 @@ async function endSessions(userId, keepSessionId) {
  * saving, so two admins demoting each other at the same moment cannot leave the system with none:
  * whoever finds zero admins afterwards undoes their own change and gets a 409.
  */
+// Guard role/status changes that would remove an active administrator; preserve the previous values
+// so a rejected last-admin change can be rolled back for this user.
 async function saveKeepingAnAdmin(user, before) {
   const losingAdmin = isActiveAdmin(before) && !isActiveAdmin(user);
   if (losingAdmin && (await activeAdmins()) <= 1) throw new AppError(LAST_ADMIN, 409);
@@ -156,6 +159,7 @@ exports.remove = asyncHandler(async (req, res) => {
   await saveKeepingAnAdmin(user, before);
   await endSessions(user._id);
 
+  // Gather owned document ids once so file cleanup, chat cleanup, and shared-access cleanup stay in sync.
   const docs = await Document.find({ owner: user._id }).select('storedName');
   const docIds = docs.map((d) => d._id);
   await Promise.all(docs.map((d) => fsp.unlink(path.join(UPLOAD_DIR, path.basename(d.storedName))).catch(() => {})));
